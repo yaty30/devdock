@@ -526,6 +526,10 @@ body {
   grid-template-columns: 76px minmax(0, 1fr);
 }
 
+.app-shell.no-sidebar {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .splash-screen {
   position: fixed;
   inset: 0;
@@ -14972,6 +14976,44 @@ button.database-tree-item {
 
 .app-shell.macos-native-window .dashboard-overview-screen {
   padding-left: 0;
+}
+
+/* Detached window layout & header page name */
+.app-shell.detached-window .main-content,
+.app-shell.macos-native-window.detached-window .main-content {
+  padding: 10px 12px;
+}
+
+.app-shell.detached-window .app-header {
+  margin: -10px -12px 6px -12px;
+  padding: 0 0 0 12px;
+}
+
+.app-shell.macos-native-window.detached-window .app-header {
+  padding-left: 88px;
+}
+
+.app-shell.macos-native-window.macos-window-fullscreen.detached-window .app-header {
+  padding-left: 12px;
+}
+
+.app-shell.detached-window .app-header-tabs {
+  margin-left: 0;
+  gap: 12px;
+}
+
+.app-header-page-name {
+  flex: 0 0 auto;
+  max-width: 220px;
+  padding-right: 12px;
+  border-right: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--font-md);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 920px) {

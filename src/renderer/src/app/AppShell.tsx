@@ -343,7 +343,7 @@ function AppShell(): JSX.Element {
   }
 
   const splashOverlay =
-    splashPhase !== "hidden" ? (
+    !isDetachedWindow && splashPhase !== "hidden" ? (
       <SplashOverlay phase={splashPhase} logoSize={SPLASH_LOGO_SIZE} />
     ) : null;
 
@@ -473,6 +473,7 @@ function AppShell(): JSX.Element {
             database={database}
             fontSizeMode={fontSizeMode}
             gitTerminalContext={gitTerminalContext}
+            isDetachedWindow={isDetachedWindow}
             notebookView={notebookView}
             notesView={notesView}
             projectLoading={projectLoading}
@@ -582,6 +583,7 @@ function AppShell(): JSX.Element {
           database={database}
           fontSizeMode={fontSizeMode}
           gitTerminalContext={gitTerminalContext}
+          isDetachedWindow={isDetachedWindow}
           notebookView={notebookView}
           notesView={notesView}
           projectLoading={projectLoading}

@@ -928,17 +928,31 @@ export function Sidebar({
           role="menu"
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onOpenProjectInNewWindow?.(projectContextMenu.project);
-              setProjectContextMenu(null);
-            }}
-          >
-            <ExternalLink size={14} />
-            Open in new window
-          </button>
+          {(() => {
+            const isCurrentProject =
+              activeSection === "project" &&
+              projectContextMenu.project.id === selectedProjectId;
+            return (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isCurrentProject}
+                title={
+                  isCurrentProject
+                    ? "Already open in this window"
+                    : "Open in new window"
+                }
+                onClick={() => {
+                  if (isCurrentProject) return;
+                  onOpenProjectInNewWindow?.(projectContextMenu.project);
+                  setProjectContextMenu(null);
+                }}
+              >
+                <ExternalLink size={14} />
+                Open in new window
+              </button>
+            );
+          })()}
         </div>
       ) : null}
 
@@ -977,17 +991,32 @@ export function Sidebar({
               Connect
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onOpenDatabaseInNewWindow?.(databaseContextMenu.connection);
-              setDatabaseContextMenu(null);
-            }}
-          >
-            <ExternalLink size={14} />
-            Open in new window
-          </button>
+          {(() => {
+            const isCurrentDatabase =
+              activeSection === "database" &&
+              databaseContextMenu.connection.id ===
+                selectedDatabaseConnectionId;
+            return (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isCurrentDatabase}
+                title={
+                  isCurrentDatabase
+                    ? "Already open in this window"
+                    : "Open in new window"
+                }
+                onClick={() => {
+                  if (isCurrentDatabase) return;
+                  onOpenDatabaseInNewWindow?.(databaseContextMenu.connection);
+                  setDatabaseContextMenu(null);
+                }}
+              >
+                <ExternalLink size={14} />
+                Open in new window
+              </button>
+            );
+          })()}
         </div>
       ) : null}
 

@@ -51,6 +51,7 @@ export function HeaderHost({
   database,
   fontSizeMode,
   gitTerminalContext,
+  isDetachedWindow = false,
   notebookView,
   notesView,
   projectLoading,
@@ -82,6 +83,7 @@ export function HeaderHost({
   database: DatabaseController;
   fontSizeMode: FontSizeMode;
   gitTerminalContext: ProjectGitContext;
+  isDetachedWindow?: boolean;
   notebookView: NotesView;
   notesView: NotesView;
   projectLoading: boolean;
@@ -106,6 +108,14 @@ export function HeaderHost({
   const SshHeaderTabsComponent = ssh.featureModule?.SshHeaderTabs;
   const storageScopeId = selectedProject?.id ?? "global";
 
+  const detachedPageName = isDetachedWindow
+    ? activeSection === "project"
+      ? selectedProject?.name
+      : activeSection === "database"
+        ? database.selectedConnection?.name
+        : undefined
+    : undefined;
+
   return (
     <AppHeader
       activeTab={
@@ -117,6 +127,7 @@ export function HeaderHost({
           : undefined
       }
       projectTabLabel={selectedProject?.name}
+      pageName={detachedPageName}
       actions={
         <>
           {activeSection === "project" &&

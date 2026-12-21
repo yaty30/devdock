@@ -11,12 +11,14 @@ export function AppHeader({
   activeTab,
   onTabChange,
   projectTabLabel,
+  pageName,
   children,
   actions,
 }: {
   activeTab?: DashboardTab;
   onTabChange?: (tab: DashboardTab) => void;
   projectTabLabel?: string;
+  pageName?: string;
   children?: ReactNode;
   actions?: ReactNode;
 }): JSX.Element {
@@ -32,7 +34,14 @@ export function AppHeader({
 
   return (
     <header className="app-header" aria-label="Application header">
-      <div className="app-header-tabs">{tabs}</div>
+      <div className="app-header-tabs">
+        {pageName ? (
+          <span className="app-header-page-name" title={pageName}>
+            {pageName}
+          </span>
+        ) : null}
+        {tabs}
+      </div>
 
       <div className="app-header-right">
         <div className="app-header-actions">{actions}</div>
