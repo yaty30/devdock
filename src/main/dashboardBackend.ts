@@ -2139,6 +2139,37 @@ export class DashboardBackend {
     });
   }
 
+  async getProjectStateAsync(projectId: string): Promise<ProjectRuntimeState> {
+    const settings = this.getSettings(projectId);
+    this.ensureStatusPolling(projectId);
+    this.ensureTail(projectId, settings.appLogFile);
+
+    const [gitStatus, pythonDependencies] = await Promise.all([
+      this.getGitStatusAsync(projectId),
+      settings.backendType === "python"
+        ? readPythonDependenciesAsync(settings.python)
+        : Promise.resolve<PythonDependencyRecord[]>([]),
+    ]);
+
+    return {
+      settings,
+      statuses: this.getStatuses(projectId, settings),
+      recentBuilds: this.getRecentBuilds(projectId),
+      activityFeed: this.getActivity(projectId),
+      gitStatus,
+      pythonDependencies,
+      logs: {
+        frontend: isProjectFrontendEnabled(settings)
+          ? this.getLog(projectId, "frontend")
+          : [],
+        wildfly: this.getLog(projectId, "wildfly"),
+        python: this.getLog(projectId, "python"),
+        build: this.getLog(projectId, "build"),
+        tail: [],
+      },
+    };
+  }
+
   getProjectState(projectId: string): ProjectRuntimeState {
     const settings = this.getSettings(projectId);
     this.ensureStatusPolling(projectId);
@@ -3148,6 +3179,19 @@ export class DashboardBackend {
     return statuses;
   }
 
+  async getGitStatusAsync(
+    projectId: string,
+    context?: ProjectGitContext,
+  ): Promise<GitStatusRecord> {
+    const settings = this.getSettings(projectId);
+    const gitContext = resolveGitContext(settings, context);
+    const repository = getProjectGitRepositoryConfig(
+      settings,
+      gitContext,
+    ).directory;
+    return this.readGitStatusAsync(repository, gitContext);
+  }
+
   getGitStatus(
     projectId: string,
     context?: ProjectGitContext,
@@ -3989,10 +4033,10 @@ export class DashboardBackend {
     this.serviceProcesses.set(key, serviceProcess);
 
     child.stdout.on("data", (chunk: Buffer) =>
-      this.appendChunk(projectId, service, chunk),
+      this.appendChunk(projectId, service, chunk, false, true),
     );
     child.stderr.on("data", (chunk: Buffer) =>
-      this.appendChunk(projectId, service, chunk),
+      this.appendChunk(projectId, service, chunk, false, true),
     );
     child.on("exit", (code) => {
       if (this.serviceProcesses.get(key) === serviceProcess) {
@@ -4761,7 +4805,7 @@ export class DashboardBackend {
   }
 
   private flushLogBuffer(): void {
-    this.logFlushTimer = null;
+    this.clearLogFlushTimer();
     for (const [bufKey, lines] of this.logBuffer) {
       if (lines.length === 0) continue;
       const colonIdx = bufKey.indexOf(":");
@@ -4771,6 +4815,14 @@ export class DashboardBackend {
       lines.length = 0;
     }
     this.logBuffer.clear();
+  }
+
+  private clearLogFlushTimer(): void {
+    if (this.logFlushTimer === null) {
+      return;
+    }
+    clearTimeout(this.logFlushTimer);
+    this.logFlushTimer = null;
   }
 
   private observeServiceLogLine(
@@ -5110,6 +5162,96 @@ export class DashboardBackend {
     this.statusTimers.set(projectId, timer);
   }
 
+  private async readGitStatusAsync(
+    repository: string,
+    context: ProjectGitContext = "single",
+  ): Promise<GitStatusRecord> {
+    const contextLabel = getProjectGitContextLabel(context);
+    if (!repository || !existsSync(repository)) {
+      const message = repository
+        ? `${contextLabel} Git directory does not exist: ${repository}`
+        : `${contextLabel} Git directory is not configured`;
+      return {
+        repository,
+        context,
+        contextLabel,
+        valid: false,
+        branch: "unavailable",
+        commit: "unavailable",
+        status: message,
+        lines: [stamp(message)],
+      };
+    }
+
+    if (!isExistingDirectory(repository)) {
+      const message = `${contextLabel} Git directory is not a directory: ${repository}`;
+      return {
+        repository,
+        context,
+        contextLabel,
+        valid: false,
+        branch: "unavailable",
+        commit: "unavailable",
+        status: message,
+        lines: [stamp(message)],
+      };
+    }
+
+    const gitRoot = resolveGitRoot(repository);
+    if (!gitRoot) {
+      const message = `${contextLabel} Git directory is not a valid Git repository: ${repository}`;
+      return {
+        repository,
+        context,
+        contextLabel,
+        valid: false,
+        branch: "unavailable",
+        commit: "unavailable",
+        status: message,
+        lines: [stamp(message)],
+      };
+    }
+
+    try {
+      const [branch, commit, status] = await Promise.all([
+        spawnTextAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], repository),
+        spawnTextAsync("git", ["rev-parse", "--short", "HEAD"], repository),
+        spawnTextAsync("git", ["status", "--short"], repository),
+      ]);
+      const lines = [
+        stamp(`Repository: ${repository}`),
+        stamp(`Git root: ${gitRoot}`),
+        stamp(`Context: ${contextLabel}`),
+        stamp(`Branch: ${branch || "unavailable"}`),
+        stamp(`Commit: ${commit || "unavailable"}`),
+        ...(status
+          ? status.split(/\r?\n/).map((line) => stamp(line))
+          : [stamp("Working tree clean")]),
+      ];
+      return {
+        repository,
+        context,
+        contextLabel,
+        valid: true,
+        branch: branch || "unavailable",
+        commit: commit || "unavailable",
+        status: status ? "Working tree has changes" : "Clean",
+        lines,
+      };
+    } catch (error) {
+      return {
+        repository,
+        context,
+        contextLabel,
+        valid: false,
+        branch: "unavailable",
+        commit: "unavailable",
+        status: error instanceof Error ? error.message : String(error),
+        lines: [stamp(error instanceof Error ? error.message : String(error))],
+      };
+    }
+  }
+
   private readGitStatus(
     repository: string,
     context: ProjectGitContext = "single",
@@ -5208,7 +5350,9 @@ export class DashboardBackend {
 
   private send(event: DashboardEvent): void {
     for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send(CHANNEL_NAME, event);
+      if (!window.isDestroyed()) {
+        window.webContents.send(CHANNEL_NAME, event);
+      }
     }
   }
 }
@@ -7677,6 +7821,48 @@ function profileChangeCount(
   );
 }
 
+async function readPythonDependenciesAsync(
+  python: PythonWebServerConfig,
+): Promise<PythonDependencyRecord[]> {
+  const projectDirectory = python.directory.trim();
+  if (!projectDirectory || !existsSync(projectDirectory)) {
+    return [];
+  }
+
+  try {
+    if (!statSync(projectDirectory).isDirectory()) {
+      return [];
+    }
+  } catch {
+    return [];
+  }
+
+  for (const executable of pythonExecutableCandidates(
+    projectDirectory,
+    python.venvPath,
+  )) {
+    try {
+      const stdout = await spawnTextAsync(
+        executable,
+        ["-m", "pip", "freeze"],
+        projectDirectory,
+        10000,
+      );
+      if (!stdout) {
+        continue;
+      }
+
+      return parseRequirementsDependencies(stdout, "python -m pip freeze")
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .slice(0, 200);
+    } catch {
+      continue;
+    }
+  }
+
+  return [];
+}
+
 function readPythonDependencies(
   python: PythonWebServerConfig,
 ): PythonDependencyRecord[] {
@@ -8214,4 +8400,65 @@ function spawnSyncText(command: string, args: string[], cwd: string): string {
     throw result.error;
   }
   return result.stdout.trim();
+}
+
+function spawnTextAsync(
+  command: string,
+  args: string[],
+  cwd: string,
+  timeoutMs = 15000,
+): Promise<string> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(command, args, {
+      cwd,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            try {
+              child.kill();
+            } catch {
+              // ignore kill errors
+            }
+            rejectPromise(new Error(`${command} timed out after ${timeoutMs}ms`));
+          }, timeoutMs)
+        : null;
+
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      rejectPromise(error);
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (code !== 0 && !stdout.trim()) {
+        rejectPromise(
+          new Error(
+            stderr.trim() || `${command} exited with code ${code ?? "unknown"}`,
+          ),
+        );
+        return;
+      }
+      resolvePromise(stdout.trim());
+    });
+  });
 }

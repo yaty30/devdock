@@ -23,6 +23,10 @@ const api: DashboardApi = {
   minimizeWindow: () => ipcRenderer.invoke("window:minimize"),
   toggleMaximizeWindow: () => ipcRenderer.invoke("window:toggleMaximize"),
   closeWindow: () => ipcRenderer.invoke("window:close"),
+  openDetachedWindow: (target) =>
+    ipcRenderer.invoke("window:openDetached", target),
+  focusDetachedWindow: (target) =>
+    ipcRenderer.invoke("window:focusDetached", target),
   sshConnect: (request) => ipcRenderer.invoke("ssh:connect", request),
   sshDisconnect: (sessionId) => ipcRenderer.invoke("ssh:disconnect", sessionId),
   sshExec: (sessionId, command) =>

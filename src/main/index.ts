@@ -41,6 +41,7 @@ import type {
   ApiFetchQueryOptions,
   DatabaseConnection,
   DatabaseObjectCollectionName,
+  DetachedWindowTarget,
   ProjectSettingsRecord,
   ProjectGitContext,
   ProjectEnvScope,
@@ -91,6 +92,7 @@ let backend: DashboardBackend | null = null;
 let chatService: ChatService | null = null;
 let chatConfig: ChatServiceConfig | null = null;
 let mainWindow: BrowserWindow | null = null;
+const detachedWindows = new Map<string, BrowserWindow>();
 let isQuitting = false;
 let sshService: SshService | null = null;
 let xtermService: XtermService | null = null;
@@ -208,6 +210,18 @@ function registerIpc(): void {
     withLoggedErrors("window:close", () => {
       BrowserWindow.fromWebContents(event.sender)?.close();
     }),
+  );
+  ipcMain.handle("window:openDetached", (_event, target: DetachedWindowTarget) =>
+    withLoggedErrors("window:openDetached", () => {
+      openDetachedWindow(target);
+    }),
+  );
+  ipcMain.handle(
+    "window:focusDetached",
+    (_event, target: DetachedWindowTarget) =>
+      withLoggedErrors("window:focusDetached", () =>
+        focusDetachedWindow(target),
+      ),
   );
   // SSH is experimental and intentionally disabled by default; keep its IPC
   // handlers and terminal session services dormant until the feature returns.
@@ -494,7 +508,7 @@ function registerIpc(): void {
   );
   ipcMain.handle("dashboard:getProjectState", (_event, projectId: string) =>
     withLoggedErrors("dashboard:getProjectState", () =>
-      getBackend().getProjectState(projectId),
+      getBackend().getProjectStateAsync(projectId),
     ),
   );
   ipcMain.handle("dashboard:getProjectEnvFiles", (_event, projectId: string) =>
@@ -573,7 +587,7 @@ function registerIpc(): void {
     "dashboard:getGitStatus",
     (_event, projectId: string, context?: ProjectGitContext) =>
       withLoggedErrors("dashboard:getGitStatus", () =>
-        getBackend().getGitStatus(projectId, context),
+        getBackend().getGitStatusAsync(projectId, context),
       ),
   );
   ipcMain.handle(
@@ -2056,8 +2070,57 @@ async function openBuildNotificationTarget(
   window.focus();
 }
 
-const createWindow = (): void => {
-  mainWindow = new BrowserWindow({
+function getDetachedWindowKey(target: DetachedWindowTarget): string {
+  return `${target.kind}:${target.id}`;
+}
+
+function focusDetachedWindow(target: DetachedWindowTarget): boolean {
+  const key = getDetachedWindowKey(target);
+  const existing = detachedWindows.get(key);
+  if (!existing || existing.isDestroyed()) {
+    detachedWindows.delete(key);
+    return false;
+  }
+
+  if (existing.isMinimized()) {
+    existing.restore();
+  }
+  existing.show();
+  existing.focus();
+  return true;
+}
+
+function attachWindowChromeHandlers(window: BrowserWindow): void {
+  const emitMaximizedState = (): void => {
+    if (!window.isDestroyed()) {
+      window.webContents.send(
+        "window:maximized-changed",
+        isWindowMaximized(window),
+      );
+    }
+  };
+
+  window.on("maximize", emitMaximizedState);
+  window.on("unmaximize", emitMaximizedState);
+  window.on("enter-full-screen", emitMaximizedState);
+  window.on("leave-full-screen", emitMaximizedState);
+  window.on("focus", () => {
+    if (!window.isDestroyed()) {
+      window.flashFrame(false);
+    }
+  });
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("http://") || url.startsWith("https://")) {
+      shell.openExternal(url);
+      return { action: "deny" };
+    }
+
+    return { action: "deny" };
+  });
+}
+
+function createWindowOptions(): Electron.BrowserWindowConstructorOptions {
+  return {
     width: 1440,
     height: 900,
     minWidth: 1280,
@@ -2076,19 +2139,74 @@ const createWindow = (): void => {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  };
+}
+
+function destroyAllDetachedWindows(): void {
+  for (const [key, win] of detachedWindows.entries()) {
+    if (!win.isDestroyed()) {
+      win.destroy();
+    }
+    detachedWindows.delete(key);
+  }
+}
+
+function openDetachedWindow(target: DetachedWindowTarget): void {
+  if (focusDetachedWindow(target)) {
+    return;
+  }
+
+  const key = getDetachedWindowKey(target);
+  const detachedWindow = new BrowserWindow({
+    ...createWindowOptions(),
+    minWidth: 960,
+    minHeight: 640,
   });
 
-  const emitMaximizedState = (): void => {
-    mainWindow?.webContents.send(
-      "window:maximized-changed",
-      isWindowMaximized(mainWindow),
-    );
+  detachedWindows.set(key, detachedWindow);
+  attachWindowChromeHandlers(detachedWindow);
+
+  detachedWindow.on("closed", () => {
+    if (detachedWindows.get(key) === detachedWindow) {
+      detachedWindows.delete(key);
+    }
+  });
+
+  detachedWindow.once("ready-to-show", () => {
+    if (!detachedWindow.isDestroyed()) {
+      detachedWindow.show();
+      detachedWindow.focus();
+    }
+  });
+
+  detachedWindow.webContents.once("did-finish-load", () => {
+    if (!detachedWindow.isDestroyed()) {
+      detachedWindow.show();
+    }
+  });
+
+  const query = {
+    detached: "1",
+    kind: target.kind,
+    id: target.id,
   };
 
-  mainWindow.on("maximize", emitMaximizedState);
-  mainWindow.on("unmaximize", emitMaximizedState);
-  mainWindow.on("enter-full-screen", emitMaximizedState);
-  mainWindow.on("leave-full-screen", emitMaximizedState);
+  if (process.env.ELECTRON_RENDERER_URL) {
+    const url = new URL(process.env.ELECTRON_RENDERER_URL);
+    url.searchParams.set("detached", query.detached);
+    url.searchParams.set("kind", query.kind);
+    url.searchParams.set("id", query.id);
+    void detachedWindow.loadURL(url.toString());
+  } else {
+    void detachedWindow.loadFile(join(__dirname, "../renderer/index.html"), {
+      query,
+    });
+  }
+}
+
+const createWindow = (): void => {
+  mainWindow = new BrowserWindow(createWindowOptions());
+  attachWindowChromeHandlers(mainWindow);
 
   if (APP_FEATURE_FLAGS.ssh) {
     sshService?.setShellDataSink((sessionId, data) => {
@@ -2134,6 +2252,7 @@ const createWindow = (): void => {
     if (entries.length === 0) {
       be.shutdown();
       chatService?.stop();
+      destroyAllDetachedWindows();
       win.destroy();
       app.exit(0);
       return;
@@ -2155,13 +2274,10 @@ const createWindow = (): void => {
       .then(async () => {
         await delay(EXIT_AFTER_SHUTDOWN_DELAY_MS);
         chatService?.stop();
+        destroyAllDetachedWindows();
         win.destroy();
         app.exit(0);
       });
-  });
-
-  mainWindow.on("focus", () => {
-    mainWindow?.flashFrame(false);
   });
 
   mainWindow.once("ready-to-show", () => {
@@ -2195,15 +2311,6 @@ const createWindow = (): void => {
       console[prefix](`[renderer:console] ${sourceId}:${line} ${message}`);
     },
   );
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("http://") || url.startsWith("https://")) {
-      shell.openExternal(url);
-      return { action: "deny" };
-    }
-
-    return { action: "deny" };
-  });
 
   if (process.env.ELECTRON_RENDERER_URL) {
     mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);

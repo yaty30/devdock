@@ -6,6 +6,7 @@ import {
   Boxes,
   ChevronDown,
   Database,
+  ExternalLink,
   FlaskConical,
   FolderKanban,
   GitCompare,
@@ -56,6 +57,8 @@ export function Sidebar({
   onDatabaseConnectionChange,
   onDatabaseConnect,
   onDatabaseDisconnect,
+  onOpenProjectInNewWindow,
+  onOpenDatabaseInNewWindow,
   onSectionChange,
   onToolChange,
   onAddProject,
@@ -78,6 +81,8 @@ export function Sidebar({
   onDatabaseConnectionChange: (connection: DatabaseConnection) => void;
   onDatabaseConnect: (connection: DatabaseConnection) => void;
   onDatabaseDisconnect: (connection: DatabaseConnection) => void;
+  onOpenProjectInNewWindow?: (project: Project) => void;
+  onOpenDatabaseInNewWindow?: (connection: DatabaseConnection) => void;
   onSectionChange: (section: AppSection) => void;
   onToolChange: (tool: ToolId) => void;
   onAddProject: () => void;
@@ -98,6 +103,11 @@ export function Sidebar({
     useState<DatabaseInfoFlyoutState>(null);
   const [databaseContextMenu, setDatabaseContextMenu] = useState<{
     connection: DatabaseConnection;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [projectContextMenu, setProjectContextMenu] = useState<{
+    project: Project;
     x: number;
     y: number;
   } | null>(null);
@@ -138,17 +148,19 @@ export function Sidebar({
   }, [activeFlyout]);
 
   useEffect(() => {
-    if (!databaseContextMenu) {
+    if (!databaseContextMenu && !projectContextMenu) {
       return undefined;
     }
 
     function closeContextMenu(): void {
       setDatabaseContextMenu(null);
+      setProjectContextMenu(null);
     }
 
     function closeOnEscape(event: KeyboardEvent): void {
       if (event.key === "Escape") {
         setDatabaseContextMenu(null);
+        setProjectContextMenu(null);
       }
     }
 
@@ -158,7 +170,7 @@ export function Sidebar({
       window.removeEventListener("pointerdown", closeContextMenu);
       window.removeEventListener("keydown", closeOnEscape);
     };
-  }, [databaseContextMenu]);
+  }, [databaseContextMenu, projectContextMenu]);
 
   useEffect(() => {
     return () => {
@@ -360,6 +372,15 @@ export function Sidebar({
                       type="button"
                       tabIndex={projectsOpen || collapsed ? 0 : -1}
                       onClick={() => onProjectChange(project)}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setDatabaseContextMenu(null);
+                        setProjectContextMenu({
+                          project,
+                          x: event.clientX,
+                          y: event.clientY,
+                        });
+                      }}
                     >
                       <div className="project-info">
                         <span className="project-code">{project.code}</span>
@@ -457,6 +478,7 @@ export function Sidebar({
                     onBlur={scheduleDatabaseInfoFlyoutClose}
                     onContextMenu={(event) => {
                       event.preventDefault();
+                      setProjectContextMenu(null);
                       setDatabaseContextMenu({
                         connection,
                         x: event.clientX,
@@ -896,6 +918,30 @@ export function Sidebar({
         </SidebarFlyout>
       ) : null}
 
+      {projectContextMenu ? (
+        <div
+          className="database-context-menu sidebar-database-context-menu"
+          style={{
+            left: projectContextMenu.x,
+            top: projectContextMenu.y,
+          }}
+          role="menu"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onOpenProjectInNewWindow?.(projectContextMenu.project);
+              setProjectContextMenu(null);
+            }}
+          >
+            <ExternalLink size={14} />
+            Open in new window
+          </button>
+        </div>
+      ) : null}
+
       {databaseContextMenu ? (
         <div
           className="database-context-menu sidebar-database-context-menu"
@@ -931,6 +977,17 @@ export function Sidebar({
               Connect
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onOpenDatabaseInNewWindow?.(databaseContextMenu.connection);
+              setDatabaseContextMenu(null);
+            }}
+          >
+            <ExternalLink size={14} />
+            Open in new window
+          </button>
         </div>
       ) : null}
 

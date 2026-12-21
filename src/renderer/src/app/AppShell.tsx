@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BuildMiniPanel } from "../components/common/BuildMiniPanel";
 import { SplashOverlay } from "../components/common/SplashOverlay";
 import { AppHeader } from "../components/layout/AppHeader";
@@ -29,14 +29,35 @@ import type {
   BackendType,
   AppSection,
   DashboardTab,
+  DatabaseConnection,
+  Project,
   ProjectGitContext,
   PythonServerType,
   ToolId,
 } from "../types";
+import type { DetachedWindowTarget } from "../../../shared/dashboardTypes";
 import { isProjectUsingSeparateGitRepositories } from "../../../shared/projectFrontend";
+
+function readDetachedWindowTarget(): DetachedWindowTarget | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("detached") !== "1") {
+    return null;
+  }
+  const kind = params.get("kind");
+  const id = params.get("id");
+  if ((kind === "project" || kind === "database") && id) {
+    return { kind, id };
+  }
+  return null;
+}
 
 const SPLASH_LOGO_SIZE = "min(66px, 7vw)";
 function AppShell(): JSX.Element {
+  const detachedTarget = useMemo(() => readDetachedWindowTarget(), []);
+  const isDetachedWindow = detachedTarget !== null;
   const dispatch = useAppDispatch();
   const activeTab = useAppSelector(
     (state) => state.navigation.activeProjectTab,
@@ -149,9 +170,20 @@ function AppShell(): JSX.Element {
     dashboard,
     project,
   });
+  const handleDetachedHydrated = useCallback(
+    (target: DetachedWindowTarget) => {
+      setActiveSection(target.kind);
+      if (target.kind === "project") {
+        setActiveTab("dashboard");
+      }
+    },
+    [setActiveSection, setActiveTab],
+  );
   const initialStateLoaded = useAppBootstrap({
     dashboard,
     database,
+    detachedTarget,
+    onDetachedHydrated: handleDetachedHydrated,
     project,
   });
   useSidebarResizeSync(sidebarCollapsed, appShellRef);
@@ -186,6 +218,68 @@ function AppShell(): JSX.Element {
 
   function handleSectionChange(section: AppSection): void {
     requestSettingsNavigation(() => setActiveSection(section));
+  }
+
+  function handleProjectSelect(targetProject: Project): void {
+    if (isDetachedWindow) {
+      project.switchProject(targetProject);
+      return;
+    }
+
+    void window.ivsDashboard
+      .focusDetachedWindow({ kind: "project", id: targetProject.id })
+      .then((focused) => {
+        if (!focused) {
+          project.switchProject(targetProject);
+        }
+      })
+      .catch(() => {
+        project.switchProject(targetProject);
+      });
+  }
+
+  function handleDatabaseSelect(connection: DatabaseConnection): void {
+    if (isDetachedWindow) {
+      database.switchConnection(connection);
+      return;
+    }
+
+    void window.ivsDashboard
+      .focusDetachedWindow({ kind: "database", id: connection.id })
+      .then((focused) => {
+        if (!focused) {
+          database.switchConnection(connection);
+        }
+      })
+      .catch(() => {
+        database.switchConnection(connection);
+      });
+  }
+
+  function handleOpenProjectInNewWindow(targetProject: Project): void {
+    void window.ivsDashboard
+      .openDetachedWindow({ kind: "project", id: targetProject.id })
+      .catch((error) => {
+        showSnackbar(
+          error instanceof Error
+            ? error.message
+            : "Could not open project window.",
+          "invalid",
+        );
+      });
+  }
+
+  function handleOpenDatabaseInNewWindow(connection: DatabaseConnection): void {
+    void window.ivsDashboard
+      .openDetachedWindow({ kind: "database", id: connection.id })
+      .catch((error) => {
+        showSnackbar(
+          error instanceof Error
+            ? error.message
+            : "Could not open database window.",
+          "invalid",
+        );
+      });
   }
 
   function handleToolChange(tool: ToolId): void {
@@ -328,34 +422,44 @@ function AppShell(): JSX.Element {
     return (
       <div
         ref={appShellRef}
-        className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${nativeWindowClass}`}
+        className={`app-shell${
+          isDetachedWindow
+            ? " no-sidebar detached-window"
+            : sidebarCollapsed
+              ? " sidebar-collapsed"
+              : ""
+        }${nativeWindowClass}`}
         data-theme={theme}
         data-accent={accentColor}
         data-font-size={fontSizeMode}
       >
-        <Sidebar
-          projects={projects}
-          databaseConnections={database.connections}
-          selectedProjectId=""
-          selectedDatabaseConnectionId={database.selectedConnectionId}
-          activeSection={
-            activeSection === "project" ? "dashboard" : activeSection
-          }
-          activeTool={activeTool}
-          collapsed={sidebarCollapsed}
-          debugEnabled={debugEnabled}
-          onProjectChange={project.switchProject}
-          onDatabaseConnectionChange={database.switchConnection}
-          onDatabaseConnect={database.connectConnection}
-          onDatabaseDisconnect={database.disconnectConnection}
-          onSectionChange={handleSectionChange}
-          onToolChange={handleToolChange}
-          onAddProject={openAddProjectDialog}
-          onAddDatabaseConnection={database.openAddConnection}
-          onCollapseToggle={() => setSidebarCollapsed((current) => !current)}
-          onInterfaceSettings={() => setInterfaceSettingsOpen(true)}
-          onDebugBuildNotification={showDebugBuildNotification}
-        />
+        {!isDetachedWindow ? (
+          <Sidebar
+            projects={projects}
+            databaseConnections={database.connections}
+            selectedProjectId=""
+            selectedDatabaseConnectionId={database.selectedConnectionId}
+            activeSection={
+              activeSection === "project" ? "dashboard" : activeSection
+            }
+            activeTool={activeTool}
+            collapsed={sidebarCollapsed}
+            debugEnabled={debugEnabled}
+            onProjectChange={handleProjectSelect}
+            onDatabaseConnectionChange={handleDatabaseSelect}
+            onDatabaseConnect={database.connectConnection}
+            onDatabaseDisconnect={database.disconnectConnection}
+            onOpenProjectInNewWindow={handleOpenProjectInNewWindow}
+            onOpenDatabaseInNewWindow={handleOpenDatabaseInNewWindow}
+            onSectionChange={handleSectionChange}
+            onToolChange={handleToolChange}
+            onAddProject={openAddProjectDialog}
+            onAddDatabaseConnection={database.openAddConnection}
+            onCollapseToggle={() => setSidebarCollapsed((current) => !current)}
+            onInterfaceSettings={() => setInterfaceSettingsOpen(true)}
+            onDebugBuildNotification={showDebugBuildNotification}
+          />
+        ) : null}
         <main className="main-content">
           <HeaderHost
             activeProjectState={activeProjectState}
@@ -421,34 +525,44 @@ function AppShell(): JSX.Element {
   return (
     <div
       ref={appShellRef}
-      className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${nativeWindowClass}`}
+      className={`app-shell${
+        isDetachedWindow
+          ? " no-sidebar detached-window"
+          : sidebarCollapsed
+            ? " sidebar-collapsed"
+            : ""
+      }${nativeWindowClass}`}
       data-theme={theme}
       data-accent={accentColor}
       data-font-size={fontSizeMode}
     >
-      <Sidebar
-        projects={projects}
-        databaseConnections={database.connections}
-        selectedProjectId={selectedProject.id}
-        selectedDatabaseConnectionId={database.selectedConnectionId}
-        activeSection={activeSection}
-        activeTool={activeTool}
-        collapsed={sidebarCollapsed}
-        projectStatuses={dashboard.sidebarProjectStatuses}
-        projectFrontendEnabled={dashboard.sidebarProjectFrontendEnabled}
-        debugEnabled={debugEnabled}
-        onProjectChange={project.switchProject}
-        onDatabaseConnectionChange={database.switchConnection}
-        onDatabaseConnect={database.connectConnection}
-        onDatabaseDisconnect={database.disconnectConnection}
-        onSectionChange={handleSectionChange}
-        onToolChange={handleToolChange}
-        onAddProject={openAddProjectDialog}
-        onAddDatabaseConnection={database.openAddConnection}
-        onCollapseToggle={() => setSidebarCollapsed((current) => !current)}
-        onInterfaceSettings={() => setInterfaceSettingsOpen(true)}
-        onDebugBuildNotification={showDebugBuildNotification}
-      />
+      {!isDetachedWindow ? (
+        <Sidebar
+          projects={projects}
+          databaseConnections={database.connections}
+          selectedProjectId={selectedProject.id}
+          selectedDatabaseConnectionId={database.selectedConnectionId}
+          activeSection={activeSection}
+          activeTool={activeTool}
+          collapsed={sidebarCollapsed}
+          projectStatuses={dashboard.sidebarProjectStatuses}
+          projectFrontendEnabled={dashboard.sidebarProjectFrontendEnabled}
+          debugEnabled={debugEnabled}
+          onProjectChange={handleProjectSelect}
+          onDatabaseConnectionChange={handleDatabaseSelect}
+          onDatabaseConnect={database.connectConnection}
+          onDatabaseDisconnect={database.disconnectConnection}
+          onOpenProjectInNewWindow={handleOpenProjectInNewWindow}
+          onOpenDatabaseInNewWindow={handleOpenDatabaseInNewWindow}
+          onSectionChange={handleSectionChange}
+          onToolChange={handleToolChange}
+          onAddProject={openAddProjectDialog}
+          onAddDatabaseConnection={database.openAddConnection}
+          onCollapseToggle={() => setSidebarCollapsed((current) => !current)}
+          onInterfaceSettings={() => setInterfaceSettingsOpen(true)}
+          onDebugBuildNotification={showDebugBuildNotification}
+        />
+      ) : null}
       <main
         className={`main-content${
           activeSection === "project" && projectLoading

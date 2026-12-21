@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -549,7 +550,7 @@ export function NotesTab({
   );
 }
 
-function NotePreviewCard({
+const NotePreviewCard = memo(function NotePreviewCard({
   sheet,
   contentJson,
   onOpen,
@@ -603,7 +604,7 @@ function NotePreviewCard({
       />
     </article>
   );
-}
+});
 
 function ExpandedNoteHeaderActions({
   sheet,

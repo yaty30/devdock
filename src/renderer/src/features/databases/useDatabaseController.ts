@@ -169,6 +169,7 @@ export function useDatabaseController({
   function hydrateConnections(
     nextConnections: DatabaseConnection[],
     nextExecutionHistory: DatabaseExecutionRecord[],
+    preferredConnectionId?: string | null,
   ): void {
     const hydratedConnections: DatabaseConnection[] = nextConnections.map(
       (connection) => ({
@@ -176,13 +177,21 @@ export function useDatabaseController({
         status: connection.autoConnect ? "connected" : "disconnected",
       }),
     );
+    const preferredConnection = preferredConnectionId
+      ? hydratedConnections.find(
+          (connection) => connection.id === preferredConnectionId,
+        )
+      : undefined;
     const autoConnectConnection = hydratedConnections.find(
       (connection) => connection.autoConnect,
     );
     setConnections(hydratedConnections);
     setExecutionHistory(nextExecutionHistory);
     setSelectedConnectionId(
-      autoConnectConnection?.id ?? hydratedConnections[0]?.id ?? null,
+      preferredConnection?.id ??
+        autoConnectConnection?.id ??
+        hydratedConnections[0]?.id ??
+        null,
     );
   }
 

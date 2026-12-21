@@ -97,6 +97,10 @@ export function GitRepositorySelector({
       return undefined;
     }
 
+    if (!open) {
+      return undefined;
+    }
+
     let cancelled = false;
     (["frontend", "backend"] as GitRepositorySelectorContext[]).forEach(
       (context) => {
@@ -132,7 +136,7 @@ export function GitRepositorySelector({
     return () => {
       cancelled = true;
     };
-  }, [projectId, separateGitRepositories, settings.git]);
+  }, [open, projectId, separateGitRepositories, settings.git]);
 
   if (!separateGitRepositories) {
     return null;
@@ -253,15 +257,35 @@ export function GitTerminalTab({
   }, [gitStatus, selectedContext]);
 
   useEffect(() => {
+    if (selectedContext === (gitStatus.context ?? "single")) {
+      setStatus(gitStatus);
+      setOutput(gitStatus.lines);
+      setRunning(false);
+      return undefined;
+    }
+
+    let cancelled = false;
     setRunning(true);
     window.ivsDashboard
       .getGitStatus(projectId, selectedContext)
       .then((nextStatus) => {
+        if (cancelled) return;
         setStatus(nextStatus);
         setOutput(nextStatus.lines);
       })
-      .catch((error) => setOutput((lines) => [...lines, String(error)]))
-      .finally(() => setRunning(false));
+      .catch((error) => {
+        if (cancelled) return;
+        setOutput((lines) => [...lines, String(error)]);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setRunning(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [projectId, selectedContext]);
 
   useEffect(() => {
@@ -291,6 +315,7 @@ export function GitTerminalTab({
         : [],
     [output, trimmedFindTerm],
   );
+  const matchIndexSet = useMemo(() => new Set(matchIndexes), [matchIndexes]);
   const matchCount = matchIndexes.length;
   const activeLineIndex =
     matchCount > 0
@@ -504,7 +529,7 @@ export function GitTerminalTab({
               </div>
             ) : null}
             {output.map((line, index) => {
-              const matched = matchIndexes.includes(index);
+              const matched = matchIndexSet.has(index);
               const active = index === activeLineIndex;
               return (
                 <div

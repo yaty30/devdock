@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { DetachedWindowTarget } from "../../../shared/dashboardTypes";
 import type { useDashboardController } from "../features/dashboard/useDashboardController";
 import type { useDatabaseController } from "../features/databases";
 import type { useProjectController } from "../features/projects/useProjectController";
@@ -12,10 +13,14 @@ type ProjectController = ReturnType<typeof useProjectController>;
 export function useAppBootstrap({
   dashboard,
   database,
+  detachedTarget = null,
+  onDetachedHydrated,
   project,
 }: {
   dashboard: DashboardController;
   database: DatabaseController;
+  detachedTarget?: DetachedWindowTarget | null;
+  onDetachedHydrated?: (target: DetachedWindowTarget) => void;
   project: ProjectController;
 }): boolean {
   const [initialStateLoaded, setInitialStateLoaded] = useState(false);
@@ -42,8 +47,21 @@ export function useAppBootstrap({
         return;
       }
       window.clearTimeout(initialLoadTimeout);
-      project.hydrateProjects(snapshot.projects, snapshot.activeProjectId);
-      database.hydrateConnections(connections, executionHistory);
+      const preferredProjectId =
+        detachedTarget?.kind === "project"
+          ? detachedTarget.id
+          : snapshot.activeProjectId;
+      const preferredDatabaseId =
+        detachedTarget?.kind === "database" ? detachedTarget.id : null;
+      project.hydrateProjects(snapshot.projects, preferredProjectId);
+      database.hydrateConnections(
+        connections,
+        executionHistory,
+        preferredDatabaseId,
+      );
+      if (detachedTarget) {
+        onDetachedHydrated?.(detachedTarget);
+      }
       void dashboard.refreshDashboardOverview();
       setInitialStateLoaded(true);
     }

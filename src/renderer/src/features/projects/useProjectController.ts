@@ -79,21 +79,12 @@ export function useProjectController({
           window.clearTimeout(loadingTimeout);
           setProjectState(nextState);
           setProjectStateProjectId(selectedProject.id);
-          const switchStartedAt = projectSwitchStartedAtRef.current;
-          const remainingDelay =
-            switchStartedAt === null
-              ? 0
-              : Math.max(0, 1000 - (Date.now() - switchStartedAt));
-
           if (projectLoadingTimerRef.current !== null) {
             window.clearTimeout(projectLoadingTimerRef.current);
-          }
-
-          projectLoadingTimerRef.current = window.setTimeout(() => {
-            setProjectLoading(false);
             projectLoadingTimerRef.current = null;
-            projectSwitchStartedAtRef.current = null;
-          }, remainingDelay);
+          }
+          setProjectLoading(false);
+          projectSwitchStartedAtRef.current = null;
         }
       })
       .catch((error) => {

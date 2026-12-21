@@ -1494,8 +1494,8 @@ body {
 
 .app-window-controls {
   display: inline-flex;
-  align-items: center;
-  gap: 09px;
+  align-items: stretch;
+  gap: 0;
   flex: 0 0 auto;
   height: 100%;
   -webkit-app-region: no-drag;
@@ -1534,8 +1534,8 @@ body {
   justify-content: space-between;
   gap: 12px;
   min-height: 48px;
-  margin: -14px -16px 6px -14px;
-  padding: 12px 10px 0px 16px;
+  margin: -10px -12px 6px -12px;
+  padding: 0 0 0 16px;
   user-select: none;
   -webkit-app-region: drag;
   background: color-mix(in srgb, var(--surface) 88%, var(--app-bg));
@@ -1560,6 +1560,7 @@ body {
   min-width: 0;
   overflow: auto hidden;
   margin-left: 12px;
+  padding: 6px 0;
 }
 
 .app-header-tabs .tabs {
@@ -1568,10 +1569,11 @@ body {
 
 .app-header-right {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-end;
   gap: 6px;
   flex: 0 0 auto;
+  align-self: stretch;
   min-width: 0;
 }
 
@@ -1582,14 +1584,15 @@ body {
   gap: 6px;
   min-width: 0;
   flex-wrap: nowrap;
+  padding: 6px 10px 6px 0;
 }
 
 .app-header-window-controls {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   flex: 0 0 auto;
   align-self: stretch;
-  margin: -7px -8px -7px 0;
+  margin: 0;
 }
 
 .app-header button,

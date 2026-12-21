@@ -698,6 +698,11 @@ export type FilePreviewResult = {
   error?: string;
 };
 
+export type DetachedWindowTarget = {
+  kind: "project" | "database";
+  id: string;
+};
+
 export type DashboardApi = {
   getFeatureFlags: () => Promise<{
     chatEnabled: boolean;
@@ -709,6 +714,8 @@ export type DashboardApi = {
   minimizeWindow: () => Promise<void>;
   toggleMaximizeWindow: () => Promise<void>;
   closeWindow: () => Promise<void>;
+  openDetachedWindow: (target: DetachedWindowTarget) => Promise<void>;
+  focusDetachedWindow: (target: DetachedWindowTarget) => Promise<boolean>;
   sshConnect: (request: SshConnectRequest) => Promise<SshConnectResult>;
   sshDisconnect: (sessionId: string) => Promise<SshDisconnectResult>;
   sshExec: (sessionId: string, command: string) => Promise<SshExecResult>;
