@@ -18,7 +18,7 @@ DevDock is a cross-platform desktop application designed to bring common develop
 
 Instead of switching between terminals, database clients, API tools, notes, project dashboards, and various utilities, DevDock provides a unified interface for managing local development environments and developer tools.
 
-Current version: **v1.1.10**
+Current version: **v1.1.11**
 
 ## Features
 
@@ -277,7 +277,7 @@ Application state in the renderer is progressively organized around Redux Toolki
 
 ## Recent Changes
 
-### v1.1.10
+### v1.1.11
 
 * Improved PostgreSQL database/schema handling
 * Added separate database and default-schema configuration
