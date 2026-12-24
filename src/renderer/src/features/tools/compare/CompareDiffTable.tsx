@@ -1,10 +1,14 @@
-import { useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Maximize2 } from "lucide-react";
+import { Maximize2, WrapText } from "lucide-react";
 import type { DiffRow } from "./compareDiff";
 
 const DIFF_ROW_ESTIMATED_HEIGHT = 24;
 const DIFF_ROW_OVERSCAN = 14;
+const IS_MACOS =
+  typeof navigator !== "undefined" &&
+  navigator.platform.toLowerCase().includes("mac");
+const WORD_WRAP_SHORTCUT = IS_MACOS ? "Option+Z" : "Alt+Z";
 
 export function CompareDiffTable({
   rows,
@@ -15,6 +19,8 @@ export function CompareDiffTable({
   className = "",
   expanded,
   setExpanded,
+  wordWrap,
+  onToggleWordWrap,
 }: {
   rows: DiffRow[];
   leftTitle: string;
@@ -24,8 +30,11 @@ export function CompareDiffTable({
   className?: string;
   expanded: boolean;
   setExpanded?: (expanded: boolean) => void;
+  wordWrap: boolean;
+  onToggleWordWrap: () => void;
 }): JSX.Element {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [visibleRange, setVisibleRange] = useState({ first: 0, last: 0 });
+  const scrollToRowRef = useRef<((index: number) => void) | null>(null);
   const changedIndexes = useMemo(
     () =>
       rows
@@ -33,26 +42,27 @@ export function CompareDiffTable({
         .filter((index): index is number => index !== null),
     [rows],
   );
-  const rowVirtualizer = useVirtualizer({
-    count: ready ? rows.length : 0,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => DIFF_ROW_ESTIMATED_HEIGHT,
-    measureElement: (element) =>
-      element.getBoundingClientRect().height || DIFF_ROW_ESTIMATED_HEIGHT,
-    overscan: DIFF_ROW_OVERSCAN,
-  });
-  const virtualRows = rowVirtualizer.getVirtualItems();
-  const firstVisibleIndex = virtualRows[0]?.index ?? 0;
-  const lastVisibleIndex =
-    virtualRows[virtualRows.length - 1]?.index ?? firstVisibleIndex;
 
-  function scrollToRow(index: number): void {
-    rowVirtualizer.scrollToIndex(index, { align: "center" });
-  }
+  const wordWrapTooltip = `Word Wrap: ${wordWrap ? "On" : "Off"} (${WORD_WRAP_SHORTCUT})`;
+
+  const handleJump = useCallback((index: number) => {
+    scrollToRowRef.current?.(index);
+  }, []);
+
+  const handleVisibleRangeChange = useCallback(
+    (first: number, last: number) => {
+      setVisibleRange((current) =>
+        current.first === first && current.last === last
+          ? current
+          : { first, last },
+      );
+    },
+    [],
+  );
 
   return (
     <div
-      className={`compare-diff${className ? ` ${className}` : ""}`}
+      className={`compare-diff${wordWrap ? " word-wrap" : ""}${className ? ` ${className}` : ""}`}
       aria-label="Text comparison"
     >
       <div className="compare-result-titlebar">
@@ -60,17 +70,29 @@ export function CompareDiffTable({
           <h2>Compare Results</h2>
           <span>{summary}</span>
         </div>
-        {!expanded && (
+        <div className="compare-result-actions">
           <button
-            className="icon-button secondary"
+            className={`icon-button secondary${wordWrap ? " active" : ""}`}
             type="button"
-            aria-label="Expand comparison"
-            title="Expand comparison"
-            onClick={() => setExpanded?.(true)}
+            aria-label={wordWrapTooltip}
+            aria-pressed={wordWrap}
+            title={wordWrapTooltip}
+            onClick={onToggleWordWrap}
           >
-            <Maximize2 size={15} />
+            <WrapText size={15} />
           </button>
-        )}
+          {!expanded && (
+            <button
+              className="icon-button secondary"
+              type="button"
+              aria-label="Expand comparison"
+              title="Expand comparison"
+              onClick={() => setExpanded?.(true)}
+            >
+              <Maximize2 size={15} />
+            </button>
+          )}
+        </div>
       </div>
       <div className="compare-diff-header">
         <span>{leftTitle}</span>
@@ -78,55 +100,284 @@ export function CompareDiffTable({
         <span aria-label="Change map" />
       </div>
       <div className="compare-diff-body">
-        <div className="compare-diff-scroll" ref={scrollRef}>
-          {!ready ? null : rows.length === 0 ? (
+        {!ready ? (
+          <div className="compare-diff-scroll" />
+        ) : rows.length === 0 ? (
+          <div className="compare-diff-scroll">
             <div className="compare-empty-row">No differences detected.</div>
-          ) : (
-            <div
-              className="compare-diff-table"
-              style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
-            >
-              {virtualRows.map((virtualRow) => {
-                const row = rows[virtualRow.index];
-                return (
-                  <div
-                    className={`compare-diff-row ${row.kind}`}
-                    data-index={virtualRow.index}
-                    key={virtualRow.key}
-                    ref={rowVirtualizer.measureElement}
-                    style={{
-                      transform: `translateY(${virtualRow.start}px)`,
-                    }}
-                  >
-                    <DiffCell
-                      side="left"
-                      lineNumber={row.leftLineNumber}
-                      text={row.leftText}
-                      empty={row.kind === "added"}
-                    />
-                    <DiffCell
-                      side="right"
-                      lineNumber={row.rightLineNumber}
-                      text={row.rightText}
-                      empty={row.kind === "removed"}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+          </div>
+        ) : wordWrap ? (
+          <WrappedDiffBody
+            rows={rows}
+            scrollToRowRef={scrollToRowRef}
+            onVisibleRangeChange={handleVisibleRangeChange}
+          />
+        ) : (
+          <SplitDiffBody
+            rows={rows}
+            scrollToRowRef={scrollToRowRef}
+            onVisibleRangeChange={handleVisibleRangeChange}
+          />
+        )}
         {ready && rows.length > 0 ? (
           <CompareChangeMap
             rowCount={rows.length}
             changedIndexes={changedIndexes}
-            firstVisibleIndex={firstVisibleIndex}
-            lastVisibleIndex={lastVisibleIndex}
-            onJump={scrollToRow}
+            firstVisibleIndex={visibleRange.first}
+            lastVisibleIndex={visibleRange.last}
+            onJump={handleJump}
           />
         ) : (
           <div className="compare-change-map" aria-hidden="true" />
         )}
+      </div>
+    </div>
+  );
+}
+
+function WrappedDiffBody({
+  rows,
+  scrollToRowRef,
+  onVisibleRangeChange,
+}: {
+  rows: DiffRow[];
+  scrollToRowRef: React.MutableRefObject<((index: number) => void) | null>;
+  onVisibleRangeChange: (first: number, last: number) => void;
+}): JSX.Element {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => DIFF_ROW_ESTIMATED_HEIGHT,
+    measureElement: (element) =>
+      element.getBoundingClientRect().height || DIFF_ROW_ESTIMATED_HEIGHT,
+    overscan: DIFF_ROW_OVERSCAN,
+  });
+
+  const virtualRows = rowVirtualizer.getVirtualItems();
+  const firstVisibleIndex = virtualRows[0]?.index ?? 0;
+  const lastVisibleIndex =
+    virtualRows[virtualRows.length - 1]?.index ?? firstVisibleIndex;
+
+  useEffect(() => {
+    scrollToRowRef.current = (index: number) => {
+      rowVirtualizer.scrollToIndex(index, { align: "center" });
+    };
+  }, [rowVirtualizer, scrollToRowRef]);
+
+  useEffect(() => {
+    onVisibleRangeChange(firstVisibleIndex, lastVisibleIndex);
+  }, [firstVisibleIndex, lastVisibleIndex, onVisibleRangeChange]);
+
+  useEffect(() => {
+    const scrollElement = scrollRef.current;
+    if (!scrollElement || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+
+    let lastWidth = scrollElement.clientWidth;
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = entries[0]?.contentRect.width ?? scrollElement.clientWidth;
+      if (Math.abs(nextWidth - lastWidth) > 0.5) {
+        lastWidth = nextWidth;
+        rowVirtualizer.measure();
+      }
+    });
+    observer.observe(scrollElement);
+    return () => observer.disconnect();
+  }, [rowVirtualizer]);
+
+  return (
+    <div className="compare-diff-scroll word-wrap" ref={scrollRef}>
+      <div
+        className="compare-diff-table word-wrap"
+        style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+      >
+        {virtualRows.map((virtualRow) => {
+          const row = rows[virtualRow.index];
+          return (
+            <div
+              className={`compare-diff-row ${row.kind}`}
+              data-index={virtualRow.index}
+              key={virtualRow.key}
+              ref={rowVirtualizer.measureElement}
+              style={{
+                transform: `translateY(${virtualRow.start}px)`,
+              }}
+            >
+              <DiffCell
+                side="left"
+                lineNumber={row.leftLineNumber}
+                text={row.leftText}
+                empty={row.kind === "added"}
+              />
+              <DiffCell
+                side="right"
+                lineNumber={row.rightLineNumber}
+                text={row.rightText}
+                empty={row.kind === "removed"}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SplitDiffBody({
+  rows,
+  scrollToRowRef,
+  onVisibleRangeChange,
+}: {
+  rows: DiffRow[];
+  scrollToRowRef: React.MutableRefObject<((index: number) => void) | null>;
+  onVisibleRangeChange: (first: number, last: number) => void;
+}): JSX.Element {
+  const leftScrollRef = useRef<HTMLDivElement>(null);
+  const rightScrollRef = useRef<HTMLDivElement>(null);
+  const syncingRef = useRef(false);
+
+  const maxLineChars = useMemo(() => {
+    let max = 0;
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      const leftLen = row.leftText?.length ?? 0;
+      const rightLen = row.rightText?.length ?? 0;
+      if (leftLen > max) {
+        max = leftLen;
+      }
+      if (rightLen > max) {
+        max = rightLen;
+      }
+    }
+    return max;
+  }, [rows]);
+
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => rightScrollRef.current,
+    estimateSize: () => DIFF_ROW_ESTIMATED_HEIGHT,
+    overscan: DIFF_ROW_OVERSCAN,
+  });
+
+  const virtualRows = rowVirtualizer.getVirtualItems();
+  const firstVisibleIndex = virtualRows[0]?.index ?? 0;
+  const lastVisibleIndex =
+    virtualRows[virtualRows.length - 1]?.index ?? firstVisibleIndex;
+
+  useEffect(() => {
+    scrollToRowRef.current = (index: number) => {
+      rowVirtualizer.scrollToIndex(index, { align: "center" });
+    };
+  }, [rowVirtualizer, scrollToRowRef]);
+
+  useEffect(() => {
+    onVisibleRangeChange(firstVisibleIndex, lastVisibleIndex);
+  }, [firstVisibleIndex, lastVisibleIndex, onVisibleRangeChange]);
+
+  function syncScroll(
+    source: HTMLDivElement | null,
+    target: HTMLDivElement | null,
+  ): void {
+    if (!source || !target || syncingRef.current) {
+      return;
+    }
+
+    syncingRef.current = true;
+    try {
+      if (Math.abs(target.scrollTop - source.scrollTop) > 0.5) {
+        target.scrollTop = source.scrollTop;
+      }
+      const maxTargetScrollLeft = Math.max(
+        0,
+        target.scrollWidth - target.clientWidth,
+      );
+      const nextScrollLeft = Math.min(source.scrollLeft, maxTargetScrollLeft);
+      if (Math.abs(target.scrollLeft - nextScrollLeft) > 0.5) {
+        target.scrollLeft = nextScrollLeft;
+      }
+    } finally {
+      syncingRef.current = false;
+    }
+  }
+
+  const totalHeight = rowVirtualizer.getTotalSize();
+  const trackMinWidth =
+    maxLineChars > 0 ? `calc(${maxLineChars}ch + 76px)` : "100%";
+
+  return (
+    <div className="compare-diff-split">
+      <div
+        className="compare-diff-pane left"
+        ref={leftScrollRef}
+        onScroll={() => syncScroll(leftScrollRef.current, rightScrollRef.current)}
+      >
+        <div
+          className="compare-diff-pane-track"
+          style={{
+            height: `${totalHeight}px`,
+            minWidth: trackMinWidth,
+          }}
+        >
+          {virtualRows.map((virtualRow) => {
+            const row = rows[virtualRow.index];
+            return (
+              <div
+                className={`compare-diff-pane-row ${row.kind}`}
+                data-index={virtualRow.index}
+                key={virtualRow.key}
+                style={{
+                  transform: `translateY(${virtualRow.start}px)`,
+                  height: `${DIFF_ROW_ESTIMATED_HEIGHT}px`,
+                }}
+              >
+                <DiffCell
+                  side="left"
+                  lineNumber={row.leftLineNumber}
+                  text={row.leftText}
+                  empty={row.kind === "added"}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        className="compare-diff-pane right"
+        ref={rightScrollRef}
+        onScroll={() => syncScroll(rightScrollRef.current, leftScrollRef.current)}
+      >
+        <div
+          className="compare-diff-pane-track"
+          style={{
+            height: `${totalHeight}px`,
+            minWidth: trackMinWidth,
+          }}
+        >
+          {virtualRows.map((virtualRow) => {
+            const row = rows[virtualRow.index];
+            return (
+              <div
+                className={`compare-diff-pane-row ${row.kind}`}
+                data-index={virtualRow.index}
+                key={virtualRow.key}
+                style={{
+                  transform: `translateY(${virtualRow.start}px)`,
+                  height: `${DIFF_ROW_ESTIMATED_HEIGHT}px`,
+                }}
+              >
+                <DiffCell
+                  side="right"
+                  lineNumber={row.rightLineNumber}
+                  text={row.rightText}
+                  empty={row.kind === "removed"}
+                />
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

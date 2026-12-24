@@ -8041,7 +8041,8 @@ select option {
   border: 1px solid var(--border);
 }
 
-.icon-button.secondary:hover {
+.icon-button.secondary:hover,
+.icon-button.secondary.active {
   color: var(--accent);
   background: var(--accent-soft);
   border-color: var(--accent);
@@ -9645,10 +9646,6 @@ button.database-tree-item {
   outline: none;
 }
 
-.compare-text-editor .cm-line {
-  white-space: pre;
-}
-
 .compare-file-input {
   display: none;
 }
@@ -9694,6 +9691,13 @@ button.database-tree-item {
   font-weight: 760;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.compare-result-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
 }
 
 .compare-diff-expanded {
@@ -9745,9 +9749,19 @@ button.database-tree-item {
   background: var(--terminal-bg);
 }
 
+.compare-diff-scroll.word-wrap {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 .compare-diff-table {
   position: relative;
   min-width: 860px;
+}
+
+.compare-diff-table.word-wrap {
+  min-width: 0;
+  width: 100%;
 }
 
 .compare-diff-row {
@@ -9760,12 +9774,60 @@ button.database-tree-item {
   min-width: 860px;
 }
 
+.compare-diff-table.word-wrap .compare-diff-row {
+  min-width: 0;
+}
+
+.compare-diff-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--terminal-bg);
+}
+
+.compare-diff-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: var(--database-code-font-size, 12px);
+  line-height: 1.45;
+  background: var(--terminal-bg);
+}
+
+.compare-diff-pane.left {
+  border-right: 1px solid var(--border);
+}
+
+.compare-diff-pane-track {
+  position: relative;
+  width: 100%;
+}
+
+.compare-diff-pane-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 100%;
+}
+
 .compare-diff-cell {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   min-width: 0;
   min-height: 24px;
+  overflow: hidden;
   border-right: 1px solid var(--border);
+}
+
+.compare-diff-pane-row .compare-diff-cell {
+  flex: 1 1 auto;
+  width: 100%;
+  overflow: visible;
+  border-right: 0;
 }
 
 .compare-diff-cell:last-child {
@@ -9781,35 +9843,62 @@ button.database-tree-item {
   border-right: 1px solid var(--border);
 }
 
+.compare-diff-pane-row .compare-line-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--surface) 92%, var(--terminal-bg));
+}
+
 .compare-diff-cell pre {
   min-width: 0;
   padding: 3px 10px;
   margin: 0;
-  overflow: visible;
+  overflow: hidden;
   color: var(--text);
   font: inherit;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
-.compare-diff-row.changed .compare-diff-cell {
+.compare-diff-pane-row .compare-diff-cell pre {
+  overflow: visible;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.compare-diff-row.changed .compare-diff-cell,
+.compare-diff-pane-row.changed .compare-diff-cell {
   background: color-mix(in srgb, var(--warning) 17%, transparent);
 }
 
 .compare-diff-row.removed .compare-diff-cell.left,
-.compare-diff-row.changed .compare-diff-cell.left {
+.compare-diff-row.changed .compare-diff-cell.left,
+.compare-diff-pane-row.removed .compare-diff-cell.left,
+.compare-diff-pane-row.changed .compare-diff-cell.left,
+.compare-diff-pane-row.removed .compare-diff-cell.left .compare-line-number,
+.compare-diff-pane-row.changed .compare-diff-cell.left .compare-line-number {
   box-shadow: inset 3px 0 var(--error);
 }
 
 .compare-diff-row.added .compare-diff-cell.right,
-.compare-diff-row.changed .compare-diff-cell.right {
+.compare-diff-row.changed .compare-diff-cell.right,
+.compare-diff-pane-row.added .compare-diff-cell.right,
+.compare-diff-pane-row.changed .compare-diff-cell.right,
+.compare-diff-pane-row.added .compare-diff-cell.right .compare-line-number,
+.compare-diff-pane-row.changed .compare-diff-cell.right .compare-line-number {
   box-shadow: inset 3px 0 var(--success);
 }
 
-.compare-diff-row.removed .compare-diff-cell.left {
+.compare-diff-row.removed .compare-diff-cell.left,
+.compare-diff-pane-row.removed .compare-diff-cell.left {
   background: color-mix(in srgb, var(--error) 14%, transparent);
 }
 
-.compare-diff-row.added .compare-diff-cell.right {
+.compare-diff-row.added .compare-diff-cell.right,
+.compare-diff-pane-row.added .compare-diff-cell.right {
   background: color-mix(in srgb, var(--success) 14%, transparent);
 }
 

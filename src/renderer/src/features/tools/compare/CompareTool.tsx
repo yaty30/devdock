@@ -1,8 +1,36 @@
-import { useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 import { Modal } from "../../../components/dialogs/Modal";
 import { CompareDiffTable } from "./CompareDiffTable";
 import { CompareInputPane } from "./CompareInputPane";
 import { buildSideBySideDiff, formatDiffSummary } from "./compareDiff";
+
+const COMPARE_WORD_WRAP_STORAGE_KEY = "devdock-compare-word-wrap";
+
+function readWordWrapPreference(): boolean {
+  try {
+    return window.localStorage.getItem(COMPARE_WORD_WRAP_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeWordWrapPreference(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(
+      COMPARE_WORD_WRAP_STORAGE_KEY,
+      enabled ? "true" : "false",
+    );
+  } catch {
+    // Ignore storage write errors in restricted environments.
+  }
+}
 
 export function CompareTool(): JSX.Element {
   const [leftText, setLeftText] = useState("");
@@ -12,9 +40,40 @@ export function CompareTool(): JSX.Element {
   const [leftReady, setLeftReady] = useState(false);
   const [rightReady, setRightReady] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [wordWrap, setWordWrap] = useState<boolean>(() =>
+    readWordWrapPreference(),
+  );
   const leftInputRef = useRef<HTMLInputElement>(null);
   const rightInputRef = useRef<HTMLInputElement>(null);
   const compareReady = leftReady && rightReady;
+
+  const toggleWordWrap = useCallback(() => {
+    setWordWrap((current) => {
+      const next = !current;
+      writeWordWrapPreference(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        (event.code === "KeyZ" || event.key.toLowerCase() === "z")
+      ) {
+        event.preventDefault();
+        toggleWordWrap();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+    };
+  }, [toggleWordWrap]);
   const diffRows = useMemo(
     () => (compareReady ? buildSideBySideDiff(leftText, rightText) : []),
     [compareReady, leftText, rightText],
@@ -59,6 +118,7 @@ export function CompareTool(): JSX.Element {
           label="A"
           value={leftText}
           fileName={leftFileName}
+          wordWrap={wordWrap}
           onChange={(value) => {
             setLeftText(value);
             setLeftFileName(null);
@@ -80,6 +140,7 @@ export function CompareTool(): JSX.Element {
           label="B"
           value={rightText}
           fileName={rightFileName}
+          wordWrap={wordWrap}
           onChange={(value) => {
             setRightText(value);
             setRightFileName(null);
@@ -120,6 +181,8 @@ export function CompareTool(): JSX.Element {
         className="panel"
         expanded={expanded}
         setExpanded={setExpanded}
+        wordWrap={wordWrap}
+        onToggleWordWrap={toggleWordWrap}
       />
 
       <Modal
@@ -140,6 +203,8 @@ export function CompareTool(): JSX.Element {
           ready={compareReady}
           className="compare-diff-expanded"
           expanded={expanded}
+          wordWrap={wordWrap}
+          onToggleWordWrap={toggleWordWrap}
         />
       </Modal>
     </section>

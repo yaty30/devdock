@@ -1,7 +1,7 @@
 import { Clipboard, Eraser, FileUp } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { defaultKeymap } from "@codemirror/commands";
-import { EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 
@@ -11,6 +11,7 @@ export function CompareInputPane({
   label,
   value,
   fileName,
+  wordWrap,
   onChange,
   onImport,
   onClear,
@@ -19,6 +20,7 @@ export function CompareInputPane({
   label: CompareSide;
   value: string;
   fileName: string | null;
+  wordWrap: boolean;
   onChange: (value: string) => void;
   onImport: () => void;
   onClear: () => void;
@@ -75,6 +77,7 @@ export function CompareInputPane({
       <CompareTextEditor
         label={label}
         value={value}
+        wordWrap={wordWrap}
         onChange={onChange}
       />
     </div>
@@ -84,15 +87,18 @@ export function CompareInputPane({
 function CompareTextEditor({
   label,
   value,
+  wordWrap,
   onChange,
 }: {
   label: CompareSide;
   value: string;
+  wordWrap: boolean;
   onChange: (value: string) => void;
 }): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const wordWrapCompartment = useMemo(() => new Compartment(), []);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -108,9 +114,12 @@ function CompareTextEditor({
       parent: host,
       state: EditorState.create({
         doc: value,
-        extensions: createCompareEditorExtensions((nextValue) => {
-          onChangeRef.current(nextValue);
-        }),
+        extensions: createCompareEditorExtensions(
+          (nextValue) => {
+            onChangeRef.current(nextValue);
+          },
+          wordWrapCompartment.of(createWordWrapExtension(wordWrap)),
+        ),
       }),
     });
     viewRef.current = editor;
@@ -119,7 +128,20 @@ function CompareTextEditor({
       editor.destroy();
       viewRef.current = null;
     };
-  }, []);
+  }, [wordWrapCompartment]);
+
+  useEffect(() => {
+    const editor = viewRef.current;
+    if (!editor) {
+      return;
+    }
+
+    editor.dispatch({
+      effects: wordWrapCompartment.reconfigure(
+        createWordWrapExtension(wordWrap),
+      ),
+    });
+  }, [wordWrap, wordWrapCompartment]);
 
   useEffect(() => {
     const editor = viewRef.current;
@@ -144,12 +166,45 @@ function CompareTextEditor({
   );
 }
 
+function createWordWrapExtension(wordWrap: boolean): Extension {
+  if (wordWrap) {
+    return [
+      EditorView.lineWrapping,
+      EditorView.theme({
+        ".cm-content": {
+          minWidth: "0",
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
+        },
+        ".cm-line": {
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
+        },
+      }),
+    ];
+  }
+
+  return EditorView.theme({
+    ".cm-content": {
+      minWidth: "max-content",
+      whiteSpace: "pre",
+    },
+    ".cm-line": {
+      whiteSpace: "pre",
+    },
+  });
+}
+
 function createCompareEditorExtensions(
   onChange: (value: string) => void,
+  wordWrapExtension: Extension,
 ): Extension[] {
   return [
     basicSetup,
     keymap.of(defaultKeymap),
+    wordWrapExtension,
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         onChange(update.state.doc.toString());
@@ -168,10 +223,8 @@ function createCompareEditorExtensions(
         overflow: "auto",
       },
       ".cm-content": {
-        minWidth: "max-content",
         minHeight: "100%",
         padding: "11px 12px",
-        whiteSpace: "pre",
       },
       ".cm-line": {
         padding: "0",
